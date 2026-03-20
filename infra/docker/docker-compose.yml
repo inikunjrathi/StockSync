@@ -1,0 +1,70 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: stocksync_db
+    environment:
+      POSTGRES_DB: stocksync
+      POSTGRES_USER: stocksync
+      POSTGRES_PASSWORD: password
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U stocksync']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: stocksync_redis
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  ml-engine:
+    build:
+      context: ../../services/ml-engine
+      dockerfile: Dockerfile
+    container_name: stocksync_ml
+    ports:
+      - '8001:8001'
+    environment:
+      NODE_ENV: development
+      ML_ENGINE_API_KEY: dev_key
+    depends_on:
+      - postgres
+
+  api:
+    build:
+      context: ../../apps/api
+      dockerfile: ../../infra/docker/Dockerfile.api
+    container_name: stocksync_api
+    ports:
+      - '3001:3001'
+    environment:
+      DATABASE_URL: postgresql://stocksync:password@postgres:5432/stocksync
+      REDIS_URL: redis://redis:6379
+      ML_ENGINE_URL: http://ml-engine:8001
+      JWT_SECRET: local_dev_secret_min_16_chars
+      PAYMENT_ADAPTER: mock
+      LOGISTICS_ADAPTER: mock
+      NOTIFICATION_ADAPTER: mock
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
